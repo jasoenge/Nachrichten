@@ -2,18 +2,143 @@ package codec;
 
 public class MessageCodec {
 
-    public static String encode(String msg) {
+    public static String encode(AtmMessage msg) {
         if (msg == null) {
-            return "[ENC][/ENC]";
+            throw new IllegalArgumentException("Nachricht darf nicht null sein");
         }
-        return "[ENC]" + msg + "[ENC]";
+
+        if (msg instanceof AtmMessage.Auth a) {
+            return "AUTH " + a.karte() + " " + a.pinBlock();
+        }
+        if (msg instanceof AtmMessage.Balance) {
+            return "BALANCE";
+        }
+        if (msg instanceof AtmMessage.Withdraw w) {
+            if (w.betragCent() <= 0) {
+                throw new IllegalArgumentException("Betrag muss positiv sein");
+            }
+            return "WITHDRAW " + w.betragCent() + " " + w.txId();
+        }
+        if (msg instanceof AtmMessage.DispenseOk d) {
+            return "DISPENSE " + d.txId() + " OK";
+        }
+        if (msg instanceof AtmMessage.DispenseFailed d) {
+            return "DISPENSE " + d.txId() + " FAILED";
+        }
+        if (msg instanceof AtmMessage.Quit) {
+            return "QUIT";
+        }
+
+        if (msg instanceof AtmMessage.Ok) {
+            return "OK";
+        }
+        if (msg instanceof AtmMessage.OkBalance ob) {
+            if (ob.kontostandCent() < 0) {
+                throw new IllegalArgumentException("Kontostand darf nicht negativ sein");
+            }
+            return "OK " + ob.kontostandCent();
+        }
+        if (msg instanceof AtmMessage.OkApproved) {
+            return "OK APPROVED";
+        }
+        if (msg instanceof AtmMessage.OkCommitted) {
+            return "OK COMMITTED";
+        }
+        if (msg instanceof AtmMessage.OkCancelled) {
+            return "OK CANCELLED";
+        }
+        if (msg instanceof AtmMessage.Error e) {
+            return "ERROR " + e.grund();
+        }
+
+        throw new IllegalArgumentException("Unbekannter Nachrichtentyp: " + msg);
     }
 
-    public static String decode ( String encoded){
-        if(encoded ==null){
-            return null; 
+    public static AtmMessage decode(String line) {
+        if (line == null || line.isBlank()) {
+            throw new IllegalArgumentException("Leere Nachricht");
         }
-        if(encoded.startsWith("[ENC]")&&encoded.endsWIth)
+
+        String[] parts = line.trim().split(" ");
+        String befehl = parts[0];
+
+        switch (befehl) {
+            case "AUTH":
+                if (parts.length != 3)
+                    throw new IllegalArgumentException("Ungültiges AUTH: " + line);
+                return new AtmMessage.Auth(parts[1], parts[2]);
+
+            case "BALANCE":
+                if (parts.length != 1)
+                    throw new IllegalArgumentException("Ungültiges BALANCE: " + line);
+                return new AtmMessage.Balance();
+
+            case "WITHDRAW":
+                if (parts.length != 3)
+                    throw new IllegalArgumentException("Ungültiges WITHDRAW: " + line);
+                int betrag = parsePositiveInt(parts[1], line);
+                return new AtmMessage.Withdraw(betrag, parts[2]);
+
+            case "DISPENSE":
+                if (parts.length != 3)
+                    throw new IllegalArgumentException("Ungültiges DISPENSE: " + line);
+                if (parts[2].equals("OK")) {
+                    return new AtmMessage.DispenseOk(parts[1]);
+                } else if (parts[2].equals("FAILED")) {
+                    return new AtmMessage.DispenseFailed(parts[1]);
+                }
+                throw new IllegalArgumentException("Ungültiger DISPENSE-Status: " + line);
+
+            case "QUIT":
+                if (parts.length != 1)
+                    throw new IllegalArgumentException("Ungültiges QUIT: " + line);
+                return new AtmMessage.Quit();
+
+            case "OK":
+                if (parts.length == 1) {
+                    return new AtmMessage.Ok();
+                }
+                if (parts.length == 2) {
+                    if (parts[1].equals("APPROVED"))
+                        return new AtmMessage.OkApproved();
+                    if (parts[1].equals("COMMITTED"))
+                        return new AtmMessage.OkCommitted();
+                    if (parts[1].equals("CANCELLED"))
+                        return new AtmMessage.OkCancelled();
+                    int kontostand = parseNonNegativeInt(parts[1], line);
+                    return new AtmMessage.OkBalance(kontostand);
+                }
+                throw new IllegalArgumentException("Ungültiges OK: " + line);
+
+            case "ERROR":
+                if (parts.length != 2)
+                    throw new IllegalArgumentException("Ungültiges ERROR: " + line);
+                return new AtmMessage.Error(parts[1]);
+
+            default:
+                throw new IllegalArgumentException("Unbekannter Befehl: " + line);
+        }
     }
 
+    private static int parsePositiveInt(String text, String fullLine) {
+        try {
+            int wert = Integer.parseInt(text);
+            if (wert <= 0)
+                throw new IllegalArgumentException("Betrag muss > 0 sein: " + fullLine);
+            return wert;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Keine gültige Zahl in: " + fullLine);
+        }
+    }
+
+    private static int parseNonNegativeInt(String text, String fullLine) {
+        try {
+            int wert = Integer.parseInt(text);
+            if (wert < 0)
+                throw new IllegalArgumentException("Kontostand darf nicht < 0 sein: " + fullLine);
+            return wert;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Keine gültige Zahl in: " + fullLine);
+        }
+    }
 }
