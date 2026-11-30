@@ -1,5 +1,7 @@
 package client;
 
+import codec.AtmMessage;
+import codec.MessageCodec;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -9,9 +11,9 @@ import java.nio.charset.StandardCharsets;
 
 public class TCPClient {
 
-    // Attribute für die Serveradresse und Portnummer
-    private String host;
-    private int port;
+    // Attribute für Serveradresse und Portnummer
+    private final String host;
+    private final int port;
 
     // Attribute für die Netzwerkkommunikation
     private Socket socket;
@@ -30,7 +32,7 @@ public class TCPClient {
         // Socket erstellen
         socket = new Socket(host, port);
 
-        // Maximale Wartezeit beim Empfangen: 5 Sekunden
+        // Timeout von 5 Sekunden festlegen
         socket.setSoTimeout(5000);
 
         // Eingabestrom erstellen
@@ -48,72 +50,71 @@ public class TCPClient {
         System.out.println("Mit Bank-Server verbunden!");
     }
 
-    // Nachricht an den Bank-Server senden
-    public void send(String nachricht) throws IOException {
-        writer.println(nachricht);
+    // Überprüfen, ob eine Verbindung besteht
+    private void verbindungPruefen() throws IOException {
 
-        // Überprüfen, ob beim Senden ein Fehler aufgetreten ist
-        if (writer.checkError()) {
-            throw new IOException("Nachricht konnte nicht gesendet werden.");
+        if (socket == null || socket.isClosed()
+                || reader == null || writer == null) {
+
+            throw new IOException("Keine aktive Verbindung.");
         }
     }
 
-    // Antwort vom Bank-Server empfangen
-    public String receive() throws IOException {
+    // Nachricht an den Bank-Server senden
+    public void send(AtmMessage nachricht) throws IOException {
 
+        // Verbindung überprüfen
+        verbindungPruefen();
+
+        // Nachrichtenobjekt in einen String umwandeln
+        String encoded = MessageCodec.encode(nachricht);
+
+        // Nachricht an den Server senden
+        writer.println(encoded);
+
+        // Überprüfen, ob ein Sendefehler aufgetreten ist
+        if (writer.checkError()) {
+            throw new IOException(
+                    "Nachricht konnte nicht gesendet werden.");
+        }
+    }
+
+    // Nachricht vom Bank-Server empfangen
+    public AtmMessage receive() throws IOException {
+
+        // Verbindung überprüfen
+        verbindungPruefen();
+
+        // Nachricht als String empfangen
         String antwort = reader.readLine();
 
         // Überprüfen, ob der Server die Verbindung beendet hat
         if (antwort == null) {
-            throw new IOException("Server hat die Verbindung beendet.");
+            throw new IOException(
+                    "Server hat die Verbindung beendet.");
         }
 
-        return antwort;
+        try {
+
+            // String in ein Nachrichtenobjekt umwandeln
+            return MessageCodec.decode(antwort);
+
+        } catch (IllegalArgumentException e) {
+
+            // Ungültige Serverantwort behandeln
+            throw new IOException(
+                    "Ungültige Serverantwort.", e);
+        }
     }
 
     // Verbindung zum Bank-Server schließen
     public void disconnect() throws IOException {
 
-        if (socket != null) {
+        if (socket != null && !socket.isClosed()) {
+
             socket.close();
+
             System.out.println("Verbindung geschlossen.");
-        }
-    }
-
-    // Main-Methode zum Testen des TCP-Clients
-    public static void main(String[] args) {
-
-        // TCPClient-Objekt erstellen
-        TCPClient client = new TCPClient("localhost", 5000);
-
-        try {
-
-            // Verbindung aufbauen
-            client.connect();
-
-            // Testnachricht senden
-            client.send("LOGIN;123456;1234");
-
-            // Antwort empfangen
-            String antwort = client.receive();
-
-            // Antwort ausgeben
-            System.out.println("Serverantwort: " + antwort);
-
-        } catch (IOException e) {
-
-            // Kommunikationsfehler behandeln
-            System.out.println("Kommunikationsfehler.");
-            System.out.println(e.getMessage());
-
-        } finally {
-
-            // Verbindung auch bei einem Fehler schließen
-            try {
-                client.disconnect();
-            } catch (IOException e) {
-                System.out.println(e.getMessage());
-            }
         }
     }
 }

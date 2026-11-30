@@ -1,16 +1,16 @@
 package client;
 
+import codec.AtmMessage;
 import java.io.IOException;
 import java.util.Scanner;
+import java.util.UUID;
 
 // Hauptklasse des Bankautomaten
 public class Bankautomat {
 
-    // TCP-Client für die Kommunikation mit dem Bank-Server
-    private TCPClient client;
-
-    // Scanner zum Einlesen der Benutzereingaben
-    private Scanner scanner;
+    // Attribute
+    private final TCPClient client;
+    private final Scanner scanner;
 
     // Konstruktor des Bankautomaten
     public Bankautomat(String host, int port) {
@@ -33,7 +33,7 @@ public class Bankautomat {
             // Anmeldung durchführen
             if (anmelden()) {
 
-                // Hauptmenü bei erfolgreicher Anmeldung öffnen
+                // Hauptmenü öffnen
                 hauptmenue();
 
             } else {
@@ -48,7 +48,7 @@ public class Bankautomat {
 
         } finally {
 
-            // Verbindung zum Bank-Server schließen
+            // Verbindung zum Server schließen
             try {
                 client.disconnect();
             } catch (IOException e) {
@@ -60,49 +60,55 @@ public class Bankautomat {
         }
     }
 
-    // Kartennummer und PIN überprüfen lassen
+    // Anmeldung beim Bank-Server
     private boolean anmelden() throws IOException {
 
         // Kartennummer einlesen
         System.out.print("Kartennummer: ");
-        String kartennummer = scanner.nextLine();
+        String karte = scanner.nextLine();
 
         // PIN einlesen
         System.out.print("PIN: ");
         String pin = scanner.nextLine();
 
-        // Eingaben auf gültiges Format überprüfen
-        if (!kartennummer.matches("[0-9]+")
+        // Eingaben überprüfen
+        if (!karte.matches("[0-9]+")
                 || !pin.matches("[0-9]+")) {
 
             System.out.println("Ungültige Eingabe.");
             return false;
         }
 
-        // LOGIN-Nachricht an den Server senden
-        client.send("LOGIN;" + kartennummer + ";" + pin);
+        // Vorläufiger PIN-Block für Testzwecke
+        String pinBlock = pin;
+
+        // Authentifizierungsnachricht senden
+        client.send(new AtmMessage.Auth(karte, pinBlock));
 
         // Antwort des Servers empfangen
-        String antwort = client.receive();
+        AtmMessage antwort = client.receive();
 
-        // Überprüfen, ob die Anmeldung erfolgreich war
-        if (antwort.equals("LOGIN_OK")) {
+        // Erfolgreiche Anmeldung überprüfen
+        if (antwort instanceof AtmMessage.Ok) {
 
             System.out.println("Anmeldung erfolgreich!");
             return true;
 
-        } else {
+        } else if (antwort instanceof AtmMessage.Error error) {
 
+            System.out.println("Fehler: " + error.grund());
             return false;
         }
+
+        throw new IOException("Unerwartete Serverantwort.");
     }
 
-    // Hauptmenü des Bankautomaten anzeigen
+    // Hauptmenü anzeigen
     private void hauptmenue() throws IOException {
 
         boolean aktiv = true;
 
-        // Menü anzeigen, solange die Sitzung aktiv ist
+        // Menü wiederholen, solange die Sitzung aktiv ist
         while (aktiv) {
 
             System.out.println("\n-------- HAUPTMENÜ --------");
@@ -112,8 +118,6 @@ public class Bankautomat {
             System.out.println("---------------------------");
 
             System.out.print("Auswahl: ");
-
-            // Benutzerauswahl einlesen
             String auswahl = scanner.nextLine();
 
             // Gewählte Aktion ausführen
@@ -139,97 +143,170 @@ public class Bankautomat {
         }
     }
 
-    // Aktuellen Kontostand vom Server abfragen
+    // Kontostand vom Bank-Server abfragen
     private void kontostandAbfragen() throws IOException {
 
-        // Anfrage an den Bank-Server senden
-        client.send("BALANCE");
+        // Kontostandsanfrage senden
+        client.send(new AtmMessage.Balance());
 
-        // Antwort empfangen
-        String antwort = client.receive();
+        // Serverantwort empfangen
+        AtmMessage antwort = client.receive();
 
-        // Erfolgreiche Kontostandsabfrage überprüfen
-        if (antwort.startsWith("BALANCE_OK;")) {
+        // Antwort überprüfen
+        if (antwort instanceof AtmMessage.OkBalance balance) {
 
-            // Nachricht in einzelne Bestandteile aufteilen
-            String[] teile = antwort.split(";");
+            // Kontostand in Euro umrechnen
+            double kontostand = balance.kontostandCent() / 100.0;
 
-            if (teile.length == 2) {
+            System.out.printf(
+                    "Kontostand: %.2f Euro%n", kontostand);
 
-                try {
+        } else if (antwort instanceof AtmMessage.Error error) {
 
-                    // Kontostand in Cent auslesen
-                    long kontostand = Long.parseLong(teile[1]);
-
-                    // Kontostand in Euro umrechnen und ausgeben
-                    System.out.printf(
-                        "Kontostand: %.2f Euro%n",
-                        kontostand / 100.0
-                    );
-
-                } catch (NumberFormatException e) {
-                    System.out.println("Ungültiger Kontostand.");
-                }
-
-            } else {
-                System.out.println("Ungültige Serverantwort.");
-            }
+            System.out.println("Fehler: " + error.grund());
 
         } else {
-            System.out.println("Kontostand konnte nicht abgefragt werden.");
+
+            throw new IOException("Unerwartete Serverantwort.");
         }
     }
 
-    // Geld vom Konto abheben
+    // Geldabhebung durchführen
     private void geldAbheben() throws IOException {
 
         System.out.print("Gewünschter Betrag in ganzen Euro: ");
 
-        // Betrag als String einlesen
         String eingabe = scanner.nextLine();
 
-        long betrag;
+        int betrag;
 
         try {
 
             // Eingabe in eine Ganzzahl umwandeln
-            betrag = Long.parseLong(eingabe);
+            betrag = Integer.parseInt(eingabe);
 
         } catch (NumberFormatException e) {
-
-            System.out.println("Bitte eine gültige Zahl eingeben.");
-            return;
-        }
-
-        // Betrag auf Gültigkeit überprüfen
-        if (betrag <= 0 || betrag > Long.MAX_VALUE / 100) {
 
             System.out.println("Ungültiger Betrag.");
             return;
         }
 
-        // Euro in Cent umrechnen
-        long betragInCent = betrag * 100;
+        // Betrag überprüfen und Zahlenüberlauf verhindern
+        if (betrag <= 0 || betrag > Integer.MAX_VALUE / 100) {
 
-        // Abhebungsanfrage an den Server senden
-        client.send("WITHDRAW;" + betragInCent);
+            System.out.println("Ungültiger Betrag.");
+            return;
+        }
+
+        // Betrag in Cent umrechnen
+        int betragCent = betrag * 100;
+
+        // Eindeutige Transaktions-ID erstellen
+        String txId = UUID.randomUUID().toString();
+
+        // Abhebungsanfrage senden
+        client.send(new AtmMessage.Withdraw(betragCent, txId));
 
         // Antwort des Servers empfangen
-        String antwort = client.receive();
+        AtmMessage antwort = client.receive();
 
-        // Überprüfen, ob die Abhebung erfolgreich war
-        if (antwort.equals("WITHDRAW_OK")) {
+        // Überprüfen, ob die Abhebung genehmigt wurde
+        if (antwort instanceof AtmMessage.OkApproved) {
 
-            System.out.println("Abhebung erfolgreich!");
-            System.out.println("Bitte entnehmen Sie Ihr Geld.");
+            System.out.println("Abhebung genehmigt.");
 
-        } else if (antwort.equals("WITHDRAW_FAILED")) {
+            // Geldausgabe simulieren
+            boolean erfolgreich = geldAusgeben(betragCent);
+
+            try {
+
+                // Ergebnis der Geldausgabe an Server senden
+                if (erfolgreich) {
+
+                    client.send(new AtmMessage.DispenseOk(txId));
+
+                } else {
+
+                    client.send(new AtmMessage.DispenseFailed(txId));
+                }
+
+                // Abschließende Serverantwort empfangen
+                AtmMessage ergebnis = client.receive();
+
+                // Ergebnis der Transaktion überprüfen
+                if (erfolgreich
+                        && ergebnis instanceof AtmMessage.OkCommitted) {
+
+                    System.out.println("Transaktion abgeschlossen.");
+
+                } else if (!erfolgreich
+                        && ergebnis instanceof AtmMessage.OkCancelled) {
+
+                    System.out.println("Transaktion abgebrochen.");
+                    System.out.println("Es wurde kein Geld ausgegeben.");
+
+                } else if (ergebnis instanceof AtmMessage.Error error) {
+
+                    throw new IOException(
+                            "Transaktionsfehler: " + error.grund());
+
+                } else {
+
+                    throw new IOException(
+                            "Unerwartete Transaktionsantwort.");
+                }
+
+            } catch (IOException e) {
+
+                // Unklaren Transaktionsstatus behandeln
+                System.out.println("Transaktionsstatus unklar.");
+                System.out.println("Transaktions-ID: " + txId);
+                System.out.println("Abhebung nicht erneut ausführen.");
+
+                throw e;
+            }
+
+        } else if (antwort instanceof AtmMessage.Error error) {
 
             System.out.println("Abhebung nicht möglich.");
+            System.out.println("Grund: " + error.grund());
 
         } else {
 
-            System.out.println("Unerwartete Serverantwort.");
+            throw new IOException("Unerwartete Serverantwort.");
+        }
+    }
+
+    // Geldausgabe simulieren
+    private boolean geldAusgeben(int betragCent) {
+
+        System.out.println("\n--- Simulation der Geldausgabe ---");
+        System.out.println("1. Erfolgreiche Geldausgabe");
+        System.out.println("2. Fehlgeschlagene Geldausgabe");
+
+        while (true) {
+
+            System.out.print("Auswahl: ");
+            String auswahl = scanner.nextLine();
+
+            if (auswahl.equals("1")) {
+
+                System.out.printf(
+                        "%.2f Euro wurden ausgegeben.%n",
+                        betragCent / 100.0);
+
+                return true;
+
+            } else if (auswahl.equals("2")) {
+
+                System.out.println("Fehler bei der Geldausgabe.");
+
+                return false;
+
+            } else {
+
+                System.out.println("Ungültige Auswahl.");
+            }
         }
     }
 
@@ -237,19 +314,23 @@ public class Bankautomat {
     private void abmelden() throws IOException {
 
         // Abmeldenachricht senden
-        client.send("LOGOUT");
+        client.send(new AtmMessage.Quit());
 
-        // Antwort des Servers empfangen
-        String antwort = client.receive();
+        // Serverantwort empfangen
+        AtmMessage antwort = client.receive();
 
-        if (antwort.equals("LOGOUT_OK")) {
+        if (antwort instanceof AtmMessage.Ok) {
 
             System.out.println("Erfolgreich abgemeldet.");
             System.out.println("Vielen Dank für Ihren Besuch!");
 
+        } else if (antwort instanceof AtmMessage.Error error) {
+
+            System.out.println("Fehler: " + error.grund());
+
         } else {
 
-            System.out.println("Abmeldung konnte nicht bestätigt werden.");
+            throw new IOException("Unerwartete Serverantwort.");
         }
     }
 
