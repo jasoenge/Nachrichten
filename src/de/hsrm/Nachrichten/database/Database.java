@@ -1,3 +1,7 @@
+/*
+ * Zusatzaufgabe 5 – SQL-Datenbank
+ * Vorläufig deaktiviert.
+ * Wird zu einem späteren Zeitpunkt weiterentwickelt.
 package database;
 
 import java.sql.Connection;
@@ -111,3 +115,4 @@ public class Database {
         }
     }
 }
+*/
