@@ -2,7 +2,7 @@
  * Zusatzaufgabe 5 – SQL-Datenbank
  * Vorläufig deaktiviert.
  * Wird zu einem späteren Zeitpunkt weiterentwickelt.
-package database;
+package de.hsrm.nachrichten.database;
 
 import java.sql.Connection;
 import java.sql.DriverManager;

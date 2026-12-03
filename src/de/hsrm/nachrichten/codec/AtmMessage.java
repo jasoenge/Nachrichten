@@ -1,4 +1,4 @@
-package codec;
+package de.hsrm.nachrichten.codec;
 
 public interface AtmMessage {
 
