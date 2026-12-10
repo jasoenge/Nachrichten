@@ -5,6 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+/**
+ * Unit-Tests für den MessageCodec.
+ *
+ * Für jeden Nachrichtentyp wird geprüft, dass encode den erwarteten Text erzeugt
+ * und decode daraus wieder genau dasselbe Objekt macht (Hin- und Rückweg).
+ * Zusätzlich wird getestet, dass ungültige Eingaben mit einer
+ * IllegalArgumentException abgelehnt werden.
+ */
 public class MessageCodecTest {
 
     // encode muss den erwarteten Text liefern und decode wieder dasselbe Objekt
@@ -12,6 +20,8 @@ public class MessageCodecTest {
         assertEquals(text, MessageCodec.encode(nachricht));
         assertEquals(nachricht, MessageCodec.decode(text));
     }
+
+    // ---------- Anfragen des Geldautomaten ----------
 
     @Test
     void auth() {
@@ -28,6 +38,7 @@ public class MessageCodecTest {
         pruefeHinUndZurueck(new AtmMessage.Withdraw(5000, "T17"), "WITHDRAW 5000 T17");
     }
 
+    // Beide Varianten von DISPENSE (erfolgreich und fehlgeschlagen)
     @Test
     void dispense() {
         pruefeHinUndZurueck(new AtmMessage.DispenseOk("T17"), "DISPENSE T17 OK");
@@ -39,6 +50,9 @@ public class MessageCodecTest {
         pruefeHinUndZurueck(new AtmMessage.Quit(), "QUIT");
     }
 
+    // ---------- Antworten des Servers ----------
+
+    // Alle OK-Varianten und Fehlermeldungen
     @Test
     void antworten() {
         pruefeHinUndZurueck(new AtmMessage.Ok(), "OK");
@@ -50,6 +64,11 @@ public class MessageCodecTest {
         pruefeHinUndZurueck(new AtmMessage.Error("NO_FUNDS"), "ERROR NO_FUNDS");
     }
 
+    // ---------- Fehlerfälle ----------
+
+    // decode muss fehlerhafte Zeilen ablehnen:
+    // leere Zeile, unbekannter Befehl, fehlendes Feld, negativer Betrag,
+    // keine Zahl, unbekannter Status, negativer Kontostand
     @Test
     void ungueltigeNachrichten() {
         assertThrows(IllegalArgumentException.class, () -> MessageCodec.decode(""));
@@ -61,6 +80,7 @@ public class MessageCodecTest {
         assertThrows(IllegalArgumentException.class, () -> MessageCodec.decode("OK -100"));
     }
 
+    // encode muss Felder mit Leerzeichen ablehnen, weil sie das Textformat zerstören würden
     @Test
     void feldMitLeerzeichen() {
         assertThrows(IllegalArgumentException.class,

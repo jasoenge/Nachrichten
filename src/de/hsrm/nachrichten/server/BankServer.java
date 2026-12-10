@@ -101,7 +101,7 @@ public class BankServer {
     private AtmMessage ausgabeBestaetigen(String txId) {
         Transaktion t = transaktionen.get(txId);
         if (t == null || t.getStatus() != Transaktion.Status.APPROVED) {
-            return new AtmMessage.Error("INVALID_TRANSACTION");
+            return new AtmMessage.Error("VALID_TRANSACTION");
         }
 
         konto.abbuchen(t.getBetragCent());
